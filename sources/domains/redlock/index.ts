@@ -1,12 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
+import { RELEASE_SCRIPT } from '../../common/scripts.ts';
 import { timeout } from '../../common/utils.ts';
-import {
-  ACQUIRE_SCRIPT,
-  EXTEND_SCRIPT,
-  REFRESH_SCRIPT,
-  RELEASE_SCRIPT,
-} from './scripts.ts';
+import { ACQUIRE_SCRIPT, EXTEND_SCRIPT, REFRESH_SCRIPT } from './scripts.ts';
 
 import type {
   CheckAndLoadScriptOptions,

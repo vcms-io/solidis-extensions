@@ -1,29 +1,33 @@
+import { randomUUID } from 'node:crypto';
+
 import { SolidisCommandError } from '@vcms-io/solidis';
 
+import { RELEASE_SCRIPT } from '../../common/scripts.ts';
 import { timeout } from '../../common/utils.ts';
 
 import type { SolidisClientExtensions } from '@vcms-io/solidis';
-import type { del } from '@vcms-io/solidis/command/del';
+import type { evaluate } from '@vcms-io/solidis/command/eval';
 import type { set } from '@vcms-io/solidis/command/set';
 
 export async function spinLock(
-  this: SolidisClientExtensions<{ set: typeof set; del: typeof del }>,
+  this: SolidisClientExtensions<{ set: typeof set; eval: typeof evaluate }>,
   key: string,
   options?: {
     logger?: { debug: (...parameters: unknown[]) => unknown };
     maxAttempts?: number;
     retryInterval?: number;
+    expireInMilliseconds?: number;
     prefix?: string;
   },
 ) {
   if (
     !this.set ||
-    !this.del ||
+    !this.eval ||
     typeof this.set !== 'function' ||
-    typeof this.del !== 'function'
+    typeof this.eval !== 'function'
   ) {
     throw new SolidisCommandError(
-      'You should extend client with set and del commands',
+      'You should extend client with set and eval commands',
     );
   }
 
@@ -31,16 +35,18 @@ export async function spinLock(
     logger,
     maxAttempts = 100,
     retryInterval = 50,
+    expireInMilliseconds = maxAttempts * retryInterval * 2,
     prefix = 'lock',
   } = options ?? {};
 
   const lockKey = `${prefix ? `${prefix}:` : ''}${key}`;
+  const lockValue = randomUUID();
 
   let attempts = 0;
 
   while (attempts < maxAttempts) {
-    const acquired = await this.set(lockKey, '1', {
-      expireInMilliseconds: maxAttempts * retryInterval * 2,
+    const acquired = await this.set(lockKey, lockValue, {
+      expireInMilliseconds,
       setIfKeyNotExists: true,
     });
 
@@ -50,9 +56,17 @@ export async function spinLock(
       return {
         unlock: async () => {
           try {
-            await this.del(lockKey);
+            const releasedCount = await this.eval(
+              RELEASE_SCRIPT,
+              [lockKey],
+              [lockValue],
+            );
 
-            logger?.debug(`Unlocked key '${lockKey}'`);
+            logger?.debug(
+              releasedCount === 1
+                ? `Unlocked key '${lockKey}'`
+                : `Lock for key '${lockKey}' expired before unlock`,
+            );
           } catch (error) {
             logger?.debug(`Failed to unlock for key '${lockKey}'`, error);
           }
@@ -65,5 +79,5 @@ export async function spinLock(
     attempts += 1;
   }
 
-  throw new Error('Failed to acquire lock');
+  throw new Error(`Failed to acquire lock for key '${lockKey}'`);
 }

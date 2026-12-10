@@ -15,6 +15,7 @@
 ## 🔍 Overview
 
 SpinLock allows you to serialize concurrent tasks that target the same resource by leveraging Redis' atomic `SET key value NX PX ttl` command.
+Each lock holds a random value of its own, and `unlock()` deletes the key only while it still holds that value, so a holder whose lock expired never releases the lock another caller acquired since.
 The implementation ships as a first-class Solidis <em>command extension</em> and therefore inherits Solidis' zero-dependency footprint.
 
 ## ⚙️ Requirements
@@ -25,19 +26,19 @@ The implementation ships as a first-class Solidis <em>command extension</em> and
 
 ### With Basic Client
 
-Requires the client to be manually extended with `set` & `del` commands.
+Requires the client to be manually extended with `set` & `eval` commands.
 
 ```typescript
 import { SolidisClient } from '@vcms-io/solidis';
 import { set } from '@vcms-io/solidis/command/set';
-import { del } from '@vcms-io/solidis/command/del';
+import { evaluate } from '@vcms-io/solidis/command/eval';
 import { spinLock } from '@vcms-io/solidis-extensions';
 
 import type { SolidisClientExtensions } from '@vcms-io/solidis';
 
 const extensions = {
   set,
-  del,
+  eval: evaluate,
   spinLock,
 } satisfies SolidisClientExtensions;
 
@@ -91,18 +92,19 @@ await Promise.all(promises);
 
 `spinLock()` resolves to an object with:
 
-| Property   | Type                  | Description                                      |
-| ---------- | --------------------- | ------------------------------------------------ |
-| `unlock()` | `() => Promise<void>` | Releases the lock. No-op if lock already expired |
+| Property   | Type                  | Description                                                                                                |
+| ---------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `unlock()` | `() => Promise<void>` | Releases the lock while it still holds it. No-op once it expired, even if another caller holds the key now |
 
 #### Options
 
-| Name            | Type                              | Default  | Description                       |
-| --------------- | --------------------------------- | -------- | --------------------------------- |
-| `maxAttempts`   | `number`                          | `100`    | Maximum attempts before giving up |
-| `retryInterval` | `number`                          | `50`     | Delay between attempts (ms)       |
-| `prefix`        | `string`                          | `'lock'` | Key prefix                        |
-| `logger`        | `{ debug: (...args) => unknown }` | —        | Optional logger                   |
+| Name                   | Type                              | Default                           | Description                       |
+| ---------------------- | --------------------------------- | --------------------------------- | --------------------------------- |
+| `maxAttempts`          | `number`                          | `100`                             | Maximum attempts before giving up |
+| `retryInterval`        | `number`                          | `50`                              | Delay between attempts (ms)       |
+| `expireInMilliseconds` | `number`                          | `maxAttempts * retryInterval * 2` | Lifetime of an acquired lock (ms) |
+| `prefix`               | `string`                          | `'lock'`                          | Key prefix                        |
+| `logger`               | `{ debug: (...args) => unknown }` | -                                 | Optional logger                   |
 
 ## 📄 License
 
